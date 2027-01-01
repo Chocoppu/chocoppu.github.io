@@ -84,7 +84,7 @@ aside{grid-template-rows:auto 1fr}
 #results[data-sign=loss]{background:var(--loss-bg);border-color:var(--loss-line)}
 .positive{color:var(--gain)}
 .negative{color:var(--loss)}
-#netPnl{font-size:48px;font-weight:800;letter-spacing:-.035em;line-height:1.15;margin:6px 0 2px}
+#netPnl{font-size:min(var(--pnl-size,54px),13.1cqi);font-weight:800;letter-spacing:-.035em;line-height:1.15;margin:6px 0 2px}
 #jpyPnl{font-size:24px;color:var(--muted)}
 .metrics{margin-top:15px;font-size:17px}
 #roi{font-size:29px;line-height:1.25}
@@ -106,7 +106,7 @@ aside{grid-template-rows:auto 1fr}
   .entry{padding:0 9px;font-size:17px}
   .preset-row{gap:4px}
   #results{padding:14px}
-  #netPnl{font-size:40px}
+  #netPnl{--pnl-size:40px}
 }
 @media(max-width:720px){
   body{padding:10px}
@@ -126,7 +126,7 @@ aside{grid-template-rows:auto 1fr}
   input[type=range]{margin-top:2px;height:25px}
   .scale{font-size:12px}
   #results{font-size:16px;padding:13px 16px}
-  #netPnl{font-size:36px;margin:3px 0}
+  #netPnl{--pnl-size:36px;margin:3px 0}
   #jpyPnl{font-size:20px}
   .metrics{margin-top:10px;font-size:15px}
   #fees,#roi{font-size:21px}
@@ -137,7 +137,7 @@ aside{grid-template-rows:auto 1fr}
 }
 @media(max-width:370px){
   .lev,.fee{grid-template-columns:86px minmax(0,1fr);font-size:13px}
-  #netPnl{font-size:32px}
+  #netPnl{--pnl-size:32px}
   .entry{padding:0 5px}
   .fields{gap:7px}
 }
@@ -147,10 +147,17 @@ aside{grid-template-rows:auto 1fr}
 .leverage-box input,.fee-box input{min-width:1.05ch}
 .fee-box:focus-within input{width:5ch}
 @media(min-width:891px){
-  #netPnl{font-size:54px;letter-spacing:-.02em}
+  #netPnl{letter-spacing:-.02em}
   #roi{font-size:31px}
   .seg button,.actions button{font-size:19px}
   .form-card{font-size:17px}
+}
+/* Keep the numeric type size stable. Give long results a smaller unit. */
+#results{container-type:inline-size}
+#netPnl.wide #pnlUnit{font-size:.48em;letter-spacing:0;white-space:nowrap}
+@media(min-width:721px){
+  #roi{font-size:min(31px,7.15cqi)}
+  #fees{font-size:min(22px,6.7cqi)}
 }
 </style>
 </head>
@@ -209,7 +216,7 @@ aside{grid-template-rows:auto 1fr}
     <aside>
       <section id="results" class="card" aria-label="計算結果">
         <div>損益</div>
-        <div id="netPnl">—</div>
+        <div id="netPnl"><span id="pnlValue">—</span><span id="pnlUnit"></span></div>
         <div id="jpyPnl">—</div>
         <div class="metrics">
           <div>ROI<div id="roi">—</div></div>
@@ -261,7 +268,7 @@ aside{grid-template-rows:auto 1fr}
     open:$('openPrice'),close:$('closePrice'),pos:$('positionValue'),
     fee:$('feeRate'),feeInput:$('feeInput'),
     marginHint:$('marginHint'),
-    net:$('netPnl'),jpy:$('jpyPnl'),roi:$('roi'),fees:$('fees'),feeJpy:$('feeJpy')
+    net:$('netPnl'),value:$('pnlValue'),unit:$('pnlUnit'),jpy:$('jpyPnl'),roi:$('roi'),fees:$('fees'),feeJpy:$('feeJpy')
   };
 
   let side='long';
@@ -314,7 +321,7 @@ aside{grid-template-rows:auto 1fr}
   }
 
   function compact(v){
-    return ratFixed(v,2).replace(/\.?0+$/,'').replace(/^-0$/,'0');
+    return ratFixed(v,1).replace(/\.0$/,'').replace(/^-0$/,'0');
   }
 
   function fmtPct(a){
@@ -384,23 +391,29 @@ aside{grid-template-rows:auto 1fr}
     pnlCountFrame=0;
   }
 
-  // Keep animation state in integer cents, with no font scaling by amount.
-  function renderPnlFrame(cents){
-    displayedPnl=cents;
-    const amount=rat(cents,100n);
-    e.net.textContent=(cents>0n?'+':'')+compact(amount)+' USDT';
+  // Round the exact net amount once, in tenths of a USDT, before interpolation.
+  function renderPnlFrame(tenths){
+    displayedPnl=tenths;
+    const amount=rat(tenths,10n);
+    e.value.textContent=(tenths>0n?'+':'')+compact(amount);
+    if(!e.unit.textContent) e.unit.textContent=' USDT';
     signedRat(e.net,amount);
   }
 
   function updatePnlDisplay(net){
     stopPnlCount();
-    const rounded=BigInt(ratFixed(mulInt(net,100n),0).replace(/,/g,''));
+    const rounded=BigInt(ratFixed(mulInt(net,10n),0).replace(/,/g,''));
     const from=displayedPnl;
+    const wide=v=>v>=100000n||v<=-100000n;
+    // Reserve room for the currency throughout the animation, including intermediate decimals.
+
     if(from===rounded || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      e.net.classList.toggle('wide',wide(rounded));
       renderPnlFrame(rounded);
       return;
     }
-    const step=from%100n===0n&&rounded%100n===0n?100n:1n;
+    e.net.classList.toggle('wide',wide(from)||wide(rounded));
+    const step=from%10n===0n&&rounded%10n===0n?10n:1n;
     const distance=(rounded-from)/step;
     const duration=750;
     let startTime=null;
@@ -413,6 +426,7 @@ aside{grid-template-rows:auto 1fr}
       if(t<1){
         pnlCountFrame=requestAnimationFrame(tick);
       }else{
+        e.net.classList.toggle('wide',wide(rounded));
         pnlCountFrame=0;
       }
     };
@@ -424,7 +438,9 @@ aside{grid-template-rows:auto 1fr}
     displayedPnl=0n;
     $('results').dataset.sign='neutral';
     lastCurrencyAmounts=null;
-    [e.net,e.jpy,e.roi,e.fees,e.feeJpy].forEach(x=>x.textContent='—');
+    e.unit.textContent='';
+    e.net.classList.remove('wide');
+    [e.value,e.jpy,e.roi,e.fees,e.feeJpy].forEach(x=>x.textContent='—');
     [e.net,e.roi].forEach(x=>{x.classList.remove('positive','negative');x.classList.add('neutral')});
   }
 
