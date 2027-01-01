@@ -341,7 +341,7 @@ aside{grid-template-rows:auto 1fr}
   function formatGroupedInput(el){
     const oldValue=el.value;
     const caret=el.selectionStart??oldValue.length;
-    const logicalPos=oldValue.slice(0,caret).replace(/,/g,'').length;
+    let logicalPos=oldValue.slice(0,caret).replace(/,/g,'').length;
 
     let raw=oldValue.replace(/,/g,'').replace(/[^0-9.]/g,'');
     const firstDot=raw.indexOf('.');
@@ -356,7 +356,11 @@ aside{grid-template-rows:auto 1fr}
     }
 
     let [intPart,fracPart]=raw.split('.');
-    if(intPart==='') intPart='0';
+    if(intPart===''){
+      intPart='0';
+      // Keep the caret after the decimal point when adding the leading zero.
+      if(logicalPos>0) logicalPos++;
+    }
     intPart=intPart.replace(/^0+(?=\d)/,'');
     const grouped=intPart.replace(/\B(?=(\d{3})+(?!\d))/g,',');
     el.value=fracPart!==undefined?`${grouped}.${fracPart}`:grouped;
