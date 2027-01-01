@@ -152,9 +152,10 @@ aside{grid-template-rows:auto 1fr}
   .seg button,.actions button{font-size:19px}
   .form-card{font-size:17px}
 }
-/* Keep the numeric type size stable. Give long results a smaller unit. */
+/* Keep the numeric type size stable. Keep the unit small at every amount. */
 #results{container-type:inline-size}
-#netPnl.wide #pnlUnit{font-size:.48em;letter-spacing:0;white-space:nowrap}
+#pnlUnit{font-size:.48em;letter-spacing:0;white-space:nowrap}
+#feeUnit{font-size:.72em;white-space:nowrap}
 @media(min-width:721px){
   #roi{font-size:min(31px,7.15cqi)}
   #fees{font-size:min(22px,6.7cqi)}
@@ -220,7 +221,7 @@ aside{grid-template-rows:auto 1fr}
         <div id="jpyPnl">—</div>
         <div class="metrics">
           <div>ROI<div id="roi">—</div></div>
-          <div>手数料<div id="fees">—</div><div id="feeJpy">—</div></div>
+          <div>手数料<div id="fees"><span id="feeValue">—</span><span id="feeUnit"></span></div><div id="feeJpy">—</div></div>
         </div>
       </section>
       <section class="card calculator" aria-label="簡易電卓">
@@ -268,7 +269,7 @@ aside{grid-template-rows:auto 1fr}
     open:$('openPrice'),close:$('closePrice'),pos:$('positionValue'),
     fee:$('feeRate'),feeInput:$('feeInput'),
     marginHint:$('marginHint'),
-    net:$('netPnl'),value:$('pnlValue'),unit:$('pnlUnit'),jpy:$('jpyPnl'),roi:$('roi'),fees:$('fees'),feeJpy:$('feeJpy')
+    net:$('netPnl'),value:$('pnlValue'),unit:$('pnlUnit'),jpy:$('jpyPnl'),roi:$('roi'),fees:$('feeValue'),feeUnit:$('feeUnit'),feeJpy:$('feeJpy')
   };
 
   let side='long';
@@ -295,44 +296,28 @@ aside{grid-template-rows:auto 1fr}
   const mul=(a,b)=>rat(a.n*b.n,a.d*b.d);
   const div=(a,b)=>rat(a.n*b.d,a.d*b.n);
   const mulInt=(a,k)=>rat(a.n*k,a.d);
-  const absRat=a=>rat(a.n<0n?-a.n:a.n,a.d);
   const isPositive=a=>!!a&&a.d!==0n&&a.n>0n;
 
-  function ratFixed(a,places=2){
-    if(!a||a.d===0n) return '—';
-    const neg=a.n<0n;
-    const num=neg?-a.n:a.n;
-    const scale=10n**BigInt(places);
-    const scaled=num*scale;
-    let q=scaled/a.d;
-    const rem=scaled%a.d;
-    if(rem*2n>=a.d) q+=1n;
-
-    let s=q.toString();
-    if(places>0){
-      s=s.padStart(places+1,'0');
-      const i=s.slice(0,-places);
-      const f=s.slice(-places);
-      s=i.replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+f;
-    }else{
-      s=s.replace(/\B(?=(\d{3})+(?!\d))/g,',');
-    }
-    return (neg?'-':'')+s;
+  // Round once at display time. Calculations and yen conversion use exact amounts.
+  function roundedInteger(a){
+    const n=a.n<0n?-a.n:a.n;
+    const value=n/a.d+((n%a.d)*2n>=a.d?1n:0n);
+    return a.n<0n?-value:value;
   }
 
-  function compact(v){
-    return ratFixed(v,1).replace(/\.0$/,'').replace(/^-0$/,'0');
+  function amountText(a){
+    const value=roundedInteger(a);
+    return value===0n&&a.n>0n?'<1':value.toLocaleString('en-US');
   }
 
   function fmtPct(a){
-    const value=compact(a);
-    return (a.n>0n&&value!=='0'?'+':'')+value+'%';
+    const value=roundedInteger(a);
+    return (value>0n?'+':'')+value.toLocaleString('en-US')+'%';
   }
 
   function fmtJpy(a){
-    if(!a||a.d===0n) return '—';
-    const neg=a.n<0n;
-    return (neg?'-¥':'¥')+ratFixed(absRat(a),0);
+    const value=roundedInteger(a);
+    return (value<0n?'-¥':'¥')+(value<0n?-value:value).toLocaleString('en-US');
   }
 
   function formatGroupedInput(el){
@@ -391,30 +376,22 @@ aside{grid-template-rows:auto 1fr}
     pnlCountFrame=0;
   }
 
-  // Round the exact net amount once, in tenths of a USDT, before interpolation.
-  function renderPnlFrame(tenths){
-    displayedPnl=tenths;
-    const amount=rat(tenths,10n);
-    e.value.textContent=(tenths>0n?'+':'')+compact(amount);
+  function renderPnlFrame(value){
+    displayedPnl=value;
+    e.value.textContent=(value>0n?'+':'')+value.toLocaleString('en-US');
     if(!e.unit.textContent) e.unit.textContent=' USDT';
-    signedRat(e.net,amount);
+    signedRat(e.net,rat(value));
   }
 
   function updatePnlDisplay(net){
     stopPnlCount();
-    const rounded=BigInt(ratFixed(mulInt(net,10n),0).replace(/,/g,''));
+    const rounded=roundedInteger(net);
     const from=displayedPnl;
-    const wide=v=>v>=100000n||v<=-100000n;
-    // Reserve room for the currency throughout the animation, including intermediate decimals.
-
     if(from===rounded || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
-      e.net.classList.toggle('wide',wide(rounded));
       renderPnlFrame(rounded);
       return;
     }
-    e.net.classList.toggle('wide',wide(from)||wide(rounded));
-    const step=from%10n===0n&&rounded%10n===0n?10n:1n;
-    const distance=(rounded-from)/step;
+    const distance=rounded-from;
     const duration=750;
     let startTime=null;
     const tick=now=>{
@@ -422,11 +399,10 @@ aside{grid-template-rows:auto 1fr}
       const t=Math.min(1,(now-startTime)/duration);
       const eased=1-Math.pow(1-t,3);
       const fraction=BigInt(Math.round(eased*1000000));
-      renderPnlFrame(t===1?rounded:from+(distance*fraction/1000000n)*step);
+      renderPnlFrame(t===1?rounded:from+distance*fraction/1000000n);
       if(t<1){
         pnlCountFrame=requestAnimationFrame(tick);
       }else{
-        e.net.classList.toggle('wide',wide(rounded));
         pnlCountFrame=0;
       }
     };
@@ -439,7 +415,7 @@ aside{grid-template-rows:auto 1fr}
     $('results').dataset.sign='neutral';
     lastCurrencyAmounts=null;
     e.unit.textContent='';
-    e.net.classList.remove('wide');
+    e.feeUnit.textContent='';
     [e.value,e.jpy,e.roi,e.fees,e.feeJpy].forEach(x=>x.textContent='—');
     [e.net,e.roi].forEach(x=>{x.classList.remove('positive','negative');x.classList.add('neutral')});
   }
@@ -455,7 +431,7 @@ aside{grid-template-rows:auto 1fr}
     const lev=Math.round(Number(e.levInput.value));
     if(isPositive(p)&&Number.isFinite(lev)&&lev>0){
       const margin=div(p,rat(BigInt(lev)));
-      e.marginHint.textContent=compact(margin);
+      e.marginHint.textContent=amountText(margin);
       e.marginHint.dataset.unit='USDT';
     }else{
       e.marginHint.textContent='—';
@@ -532,7 +508,8 @@ aside{grid-template-rows:auto 1fr}
 
     updatePnlDisplay(net);
     e.roi.textContent=fmtPct(roi);
-    e.fees.textContent=`${compact(totalFees)} USDT`;
+    e.fees.textContent=amountText(totalFees);
+    e.feeUnit.textContent=' USDT';
     // Remember the exact values from the last confirmed calculation.
     // An exchange-rate update must not use subsequent, unsubmitted edits.
     lastCurrencyAmounts={net,totalFees};
