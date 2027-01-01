@@ -332,9 +332,10 @@ aside{grid-template-rows:auto 1fr}
     return (value>0n?'+':'')+value.toLocaleString('en-US')+'%';
   }
 
-  function fmtJpy(a){
+  function fmtJpy(a,showPlus=false){
     const value=roundedInteger(a);
-    return (value<0n?'-¥':'¥')+(value<0n?-value:value).toLocaleString('en-US');
+    const sign=value<0n?'-':showPlus&&value>0n?'+':'';
+    return sign+'¥'+(value<0n?-value:value).toLocaleString('en-US');
   }
 
   function formatGroupedInput(el){
@@ -544,8 +545,8 @@ aside{grid-template-rows:auto 1fr}
   // One USDT is treated as one USD. Only the currency pair leaves the browser.
   function updateYenDisplays(){
     if(!lastCurrencyAmounts) return;
-    const yen=amount=>fxRate&&Date.now()<validUntil?fmtJpy(mul(amount,fxRate)):'—';
-    e.jpy.textContent=yen(lastCurrencyAmounts.net);
+    const yen=(amount,showPlus)=>fxRate&&Date.now()<validUntil?fmtJpy(mul(amount,fxRate),showPlus):'—';
+    e.jpy.textContent=yen(lastCurrencyAmounts.net,true);
     e.feeJpy.textContent=yen(lastCurrencyAmounts.totalFees);
   }
 
