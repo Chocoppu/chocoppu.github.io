@@ -369,29 +369,54 @@ aside{grid-template-rows:auto 1fr}
   }
 
   let pnlCountFrame=0;
-  let displayedPnl=0n;
+  let displayedPnl=rat(0n);
 
   function stopPnlCount(){
     if(pnlCountFrame) cancelAnimationFrame(pnlCountFrame);
     pnlCountFrame=0;
   }
 
-  function renderPnlFrame(value){
-    displayedPnl=value;
-    e.value.textContent=(value>0n?'+':'')+value.toLocaleString('en-US');
+  // Keep whole USDT for ordinary amounts. For sub-unit results, add
+  // precision near the boundaries so a nonzero amount cannot become 0 or 1.
+  function displayPnl(net){
+    const mag=net.n<0n?-net.n:net.n;
+    if(mag===0n||mag>=net.d) return rat(roundedInteger(net));
+    const gap=mag<net.d-mag?mag:net.d-mag;
+    const places=gap*200n<=net.d
+      ?Math.max(3,net.d.toString().length-gap.toString().length+2)
+      :2;
+    const scale=10n**BigInt(places);
+    return rat(roundedInteger(mulInt(net,scale)),scale);
+  }
+
+  function renderPnlFrame(value,scale){
+    const mag=value<0n?-value:value;
+    const sign=value<0n?'-':value>0n?'+':'';
+    if(mag>0n&&mag<scale){
+      displayedPnl=rat(value,scale);
+      const digits=mag.toString().padStart(scale.toString().length-1,'0');
+      e.value.textContent=sign+'0.'+digits.replace(/0+$/,'');
+    }else{
+      const whole=roundedInteger(rat(value,scale));
+      displayedPnl=rat(whole);
+      e.value.textContent=(whole>0n?'+':'')+whole.toLocaleString('en-US');
+    }
     if(!e.unit.textContent) e.unit.textContent=' USDT';
-    signedRat(e.net,rat(value));
+    signedRat(e.net,displayedPnl);
   }
 
   function updatePnlDisplay(net){
     stopPnlCount();
-    const rounded=roundedInteger(net);
-    const from=displayedPnl;
-    if(from===rounded || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
-      renderPnlFrame(rounded);
+    const target=displayPnl(net);
+    // Both denominators are powers of ten. Interpolate from the visible value.
+    const scale=target.d>displayedPnl.d?target.d:displayedPnl.d;
+    const from=displayedPnl.n*(scale/displayedPnl.d);
+    const to=target.n*(scale/target.d);
+    if(from===to || window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      renderPnlFrame(target.n,target.d);
       return;
     }
-    const distance=rounded-from;
+    const distance=to-from;
     const duration=750;
     let startTime=null;
     const tick=now=>{
@@ -399,7 +424,8 @@ aside{grid-template-rows:auto 1fr}
       const t=Math.min(1,(now-startTime)/duration);
       const eased=1-Math.pow(1-t,3);
       const fraction=BigInt(Math.round(eased*1000000));
-      renderPnlFrame(t===1?rounded:from+distance*fraction/1000000n);
+      if(t===1) renderPnlFrame(target.n,target.d);
+      else renderPnlFrame(from+distance*fraction/1000000n,scale);
       if(t<1){
         pnlCountFrame=requestAnimationFrame(tick);
       }else{
@@ -411,7 +437,7 @@ aside{grid-template-rows:auto 1fr}
 
   function clearResults(){
     stopPnlCount();
-    displayedPnl=0n;
+    displayedPnl=rat(0n);
     $('results').dataset.sign='neutral';
     lastCurrencyAmounts=null;
     e.unit.textContent='';
